@@ -12,6 +12,19 @@ class MarketConstants {
     'AXISBANK',
   ];
 
+  static const companyNames = <String, String>{
+    'RELIANCE': 'Reliance Industries Ltd.',
+    'TCS': 'Tata Consultancy Services',
+    'INFY': 'Infosys Limited',
+    'HDFCBANK': 'HDFC Bank Ltd.',
+    'ICICIBANK': 'ICICI Bank Ltd.',
+    'SBIN': 'State Bank of India',
+    'ITC': 'ITC Limited',
+    'LT': 'Larsen & Toubro Ltd.',
+    'BHARTIARTL': 'Bharti Airtel Ltd.',
+    'AXISBANK': 'Axis Bank Ltd.',
+  };
+
   static const startingPricesPaise = <String, int>{
     'RELIANCE': 294850,
     'TCS': 327500,

@@ -12,11 +12,18 @@ class TradingApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppControllerScope(
       controller: controller,
-      child: MaterialApp(
-        debugShowCheckedModeBanner: false,
-        title: '021 Trading',
-        theme: AppTheme.light,
-        home: const HomeScreen(),
+      child: AnimatedBuilder(
+        animation: controller,
+        builder: (context, _) {
+          return MaterialApp(
+            debugShowCheckedModeBanner: false,
+            title: '021 Trading',
+            theme: AppTheme.light,
+            darkTheme: AppTheme.dark,
+            themeMode: controller.themeMode,
+            home: const HomeScreen(),
+          );
+        },
       ),
     );
   }

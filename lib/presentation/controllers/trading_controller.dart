@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import '../../core/constants/market_constants.dart';
 import '../../core/models/holding.dart';
 import '../../core/models/order.dart';
@@ -9,6 +9,7 @@ import '../../core/services/market_feed.dart';
 import '../../data/repositories/trading_repository.dart';
 
 enum HoldingSort { pnl, symbol, value }
+enum MarketFilter { all, gainers, losers }
 
 class TradingController extends ChangeNotifier {
   TradingController(this.repository);
@@ -23,6 +24,10 @@ class TradingController extends ChangeNotifier {
   List<Order> orders = [];
   int balancePaise = 0;
   HoldingSort holdingSort = HoldingSort.pnl;
+
+  ThemeMode themeMode = ThemeMode.system;
+  String searchQuery = '';
+  MarketFilter marketFilter = MarketFilter.all;
 
   Stock? priceFor(String symbol) => _prices[symbol];
 
@@ -41,6 +46,16 @@ class TradingController extends ChangeNotifier {
     );
 
     watchlists = repository.loadWatchlists();
+    if (watchlists.isEmpty) {
+      const defaultList = Watchlist(
+        id: 'default_1',
+        name: 'NIFTY Top Pick',
+        symbols: ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK', 'ICICIBANK'],
+      );
+      watchlists = [defaultList];
+      await repository.saveWatchlists(watchlists);
+    }
+
     holdings = repository.loadHoldings();
     orders = repository.loadOrders();
     balancePaise = repository.loadBalancePaise();
@@ -54,8 +69,74 @@ class TradingController extends ChangeNotifier {
   }
 
   List<Stock> get marketStocks => MarketConstants.stocks
-      .map((symbol) => _prices[symbol]!)
+      .map((symbol) => _prices[symbol] ?? Stock(symbol: symbol, pricePaise: 100, previousClosePaise: 100))
       .toList(growable: false);
+
+  List<Stock> get filteredMarketStocks {
+    var stocks = marketStocks;
+    if (searchQuery.isNotEmpty) {
+      final q = searchQuery.toLowerCase();
+      stocks = stocks.where((s) {
+        final symbolMatch = s.symbol.toLowerCase().contains(q);
+        final nameMatch = (MarketConstants.companyNames[s.symbol] ?? '').toLowerCase().contains(q);
+        return symbolMatch || nameMatch;
+      }).toList();
+    }
+
+    switch (marketFilter) {
+      case MarketFilter.gainers:
+        return stocks.where((s) => s.changePaise > 0).toList()
+          ..sort((a, b) => b.changePercent.compareTo(a.changePercent));
+      case MarketFilter.losers:
+        return stocks.where((s) => s.changePaise < 0).toList()
+          ..sort((a, b) => a.changePercent.compareTo(b.changePercent));
+      case MarketFilter.all:
+        return stocks;
+    }
+  }
+
+  void setSearchQuery(String query) {
+    searchQuery = query;
+    notifyListeners();
+  }
+
+  void setMarketFilter(MarketFilter filter) {
+    marketFilter = filter;
+    notifyListeners();
+  }
+
+  void toggleTheme() {
+    if (themeMode == ThemeMode.dark) {
+      themeMode = ThemeMode.light;
+    } else {
+      themeMode = ThemeMode.dark;
+    }
+    notifyListeners();
+  }
+
+  // Calculated Market Indices (NIFTY 50 and SENSEX)
+  double get niftyIndex {
+    double base = 24200.0;
+    double weightedChangeSum = 0.0;
+    for (final s in marketStocks) {
+      weightedChangeSum += s.changePercent;
+    }
+    final avgChange = marketStocks.isEmpty ? 0 : weightedChangeSum / marketStocks.length;
+    return base * (1 + avgChange / 100);
+  }
+
+  double get niftyChangePercent {
+    double weightedChangeSum = 0.0;
+    for (final s in marketStocks) {
+      weightedChangeSum += s.changePercent;
+    }
+    return marketStocks.isEmpty ? 0 : weightedChangeSum / marketStocks.length;
+  }
+
+  double get sensexIndex {
+    double base = 79400.0;
+    return base * (1 + niftyChangePercent / 100);
+  }
 
   double get totalInvested =>
       holdings.fold(0, (sum, h) => sum + h.quantity * h.avgCostPaise);
@@ -87,6 +168,22 @@ class TradingController extends ChangeNotifier {
       }
     });
     return list;
+  }
+
+  Future<void> depositFunds(int amountPaise) async {
+    if (amountPaise <= 0) return;
+    balancePaise += amountPaise;
+    await repository.saveBalancePaise(balancePaise);
+    notifyListeners();
+  }
+
+  Future<String?> withdrawFunds(int amountPaise) async {
+    if (amountPaise <= 0) return 'Invalid amount';
+    if (amountPaise > balancePaise) return 'Insufficient wallet balance';
+    balancePaise -= amountPaise;
+    await repository.saveBalancePaise(balancePaise);
+    notifyListeners();
+    return null;
   }
 
   Future<void> createWatchlist(String name) async {
@@ -171,7 +268,7 @@ class TradingController extends ChangeNotifier {
 
     if (side == OrderSide.buy) {
       if (orderValue > balancePaise) {
-        return 'Insufficient balance. Available ${balancePaise / 100}.';
+        return 'Insufficient balance. Available balance is ${balancePaise ~/ 100}.';
       }
 
       final existing = holdingFor(symbol);
